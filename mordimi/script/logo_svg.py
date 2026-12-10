@@ -63,13 +63,9 @@ TEX_BOX = (_xs.min(), _ys.min(), _xs.max()+1, _ys.max()+1)
 _buf = _io.BytesIO(); _Im.fromarray(_px[TEX_BOX[1]:TEX_BOX[3], TEX_BOX[0]:TEX_BOX[2]]).save(_buf, 'JPEG', quality=93)
 TEX_B64 = base64.b64encode(_buf.getvalue()).decode()
 print('base lettere', BASE, ' pennellata originale', TEX_BOX, len(TEX_B64)//1024, 'KB')
-# ---- LABBRA VERE: i pixel originali delle labbra (rossi, ombre, riflessi) dentro il loro contorno vettoriale
-_red = (lab >= 1) & (lab <= 3)
-_lr, _nr = ndi.label(ndi.binary_closing(_red, disk(S)))
-_sz = ndi.sum(np.ones_like(_lr), _lr, range(1, _nr+1))
-labbra = np.isin(_lr, 1 + np.nonzero(_sz > 0.25*_sz.max())[0])  # solo le labbra: i pezzi rossi grandi (non i salami)
-labbra = fill_small_holes(labbra, 400*S*S) & illu               # dentro anche i riflessi chiari
-d_labbra = P(labbra, 0.6*S, 0.4)
+# ---- BOCCA E PIZZA VERE: i pixel originali (labbra, denti, pizza) dentro il contorno vettoriale dell'illustrazione
+labbra = illu
+d_labbra = d_illu
 _in = ndi.binary_erosion(labbra, disk(S))
 _, (_iy2, _ix2) = ndi.distance_transform_edt(~_in, return_indices=True)
 _lp = np.asarray(_crop)[_iy2, _ix2]
@@ -77,7 +73,7 @@ _ys, _xs = np.nonzero(ndi.binary_dilation(labbra, disk(2*S)))
 LAB_BOX = (_xs.min(), _ys.min(), _xs.max()+1, _ys.max()+1)
 _buf = _io.BytesIO(); _Im.fromarray(_lp[LAB_BOX[1]:LAB_BOX[3], LAB_BOX[0]:LAB_BOX[2]]).save(_buf, 'JPEG', quality=93)
 LAB_B64 = base64.b64encode(_buf.getvalue()).decode()
-print('labbra originali', LAB_BOX, len(LAB_B64)//1024, 'KB')
+print('bocca e pizza originali', LAB_BOX, len(LAB_B64)//1024, 'KB')
 H, W = letters.shape
 # ---- OMBRA REALE dall'originale (rapporto luminosità / fondo locale)
 from PIL import Image
