@@ -10,7 +10,7 @@ from vettore import *
 S = 6
 CFG = {  # nome: (pezzo nelle maschere grezze, margine, area minima 1x, contorno nero 1x)
     'corona':  ('corona', 14, 40, 0),
-    'cuore':   ('cuore', 40, 40, 0),
+    'cuore':   ('cuore', 14, 40, 0),
     'tagline': ('tagline', 10, 3, 0),
     'slogan':  ('slogan', 12, 6, 0),
 }
@@ -96,9 +96,6 @@ rat = 1 - dark; k = 1.0
 d_cream = P(cream, 0.6*S) if cream.any() else ''
 d_red = P(red, 0.6*S) if red.any() else ''
 allm = elems | ((dark > 0.12) & (not SENZA_OMBRA))
-if nome == 'cuore':
-    _b = np.load(f'{base}/ritagli/cuore_dettagli.npz')['bright']
-    allm = allm | (np.asarray(Image.fromarray(_b[Y0:Y1, X0:X1].astype(np.uint8)*255).resize((W, H), Image.NEAREST)) > 0)
 yy, xx = np.nonzero(allm); pad = 2*S
 vx, vy = xx.min()-pad, yy.min()-pad; vw, vh = xx.max()+pad-vx, yy.max()+pad-vy
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx} {vy} {vw} {vh}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
@@ -108,29 +105,5 @@ if d_red: svg.append(f'<path id="rosso" fill="#8d2338" fill-rule="evenodd" d="{d
 d_grey = P(grey, 0.4*S) if grey.any() else ''
 if d_grey: svg.append(f'<path id="grigio" fill="#d9d4d1" fill-rule="evenodd" d="{d_grey}"/>')
 if d_cream: svg.append(f'<path id="crema" fill="#f4e6d7" fill-rule="evenodd" d="{d_cream}"/>')
-# dettagli di vernice misurati sull'originale (solo cuore): macchie scure sul tratto + schizzi chiari
-if nome == 'cuore':
-    det = np.load(f'{base}/ritagli/cuore_dettagli.npz')
-    a1 = np.asarray(Image.open(f'{base}/originale.jpg').convert('RGB').crop((0, 0, 595, 428))).astype(float)
-    L1 = a1.mean(2)
-    bg1 = np.load(f'{base}/ritagli/ombra_1x.npz')['bg']
-    for nm_, dark_ in (('spots', True), ('bright', False)):
-        labd, nd = ndi.label(det[nm_], np.ones((3, 3)))
-        for i in range(1, nd+1):
-            c1 = labd == i
-            zona = ndi.binary_dilation(c1, iterations=2)
-            if dark_:   # macchia scura: quanto è più scura della crema intorno (0..1)
-                ref = np.median(L1[zona & det['stroke'] & ~c1]); pk = L1[c1].min()
-                w = np.clip((ref - L1)/(ref - pk + 1e-6), 0, 1)
-                col = a1[c1][np.argmin(L1[c1])]
-            else:       # schizzo chiaro: quanto è più chiaro del fondo (0..1)
-                ref = bg1[c1].mean(); pk = L1[c1].max()
-                w = np.clip((L1 - ref)/(pk - ref + 1e-6), 0, 1)
-                col = a1[c1][np.argmax(L1[c1])]
-            w = np.where(zona, w, 0)
-            wu = np.asarray(Image.fromarray(w[Y0:Y1, X0:X1].astype(np.float32)).resize((W, H), Image.BICUBIC))
-            d_ = trace(ndi.gaussian_filter(wu, 0.25*S), level=0.5, eps=0.3, min_len=4)
-            colh = '#%02x%02x%02x' % tuple(col.astype(int))
-            if d_: svg.append(f'<path class="vernice" fill="{colh}" d="{d_}"/>')
 svg.append('</svg>')
 open(out, 'w').write('\n'.join(svg)); print('ok', out)
