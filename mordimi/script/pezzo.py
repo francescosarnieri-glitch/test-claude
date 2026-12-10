@@ -100,12 +100,18 @@ d_red = P(red, SG_R*S) if red.any() else ''
 allm = elems | ((dark > 0.12) & (not SENZA_OMBRA))
 yy, xx = np.nonzero(allm); pad = 2*S
 vx, vy = xx.min()-pad, yy.min()-pad; vw, vh = xx.max()+pad-vx, yy.max()+pad-vy
-svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx} {vy} {vw} {vh}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="{vx} {vy} {vw} {vh}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
        f'<title>Mordimi - {nome}</title>',
        '<g id="ombra" fill="#000000" fill-rule="evenodd">' + ''.join(f'<path fill-opacity="{a:g}" d="{p}"/>' for a, p in layers) + '</g>']
 if d_red: svg.append(f'<path id="rosso" fill="#8d2338" fill-rule="evenodd" d="{d_red}"/>')
 d_grey = P(grey, 0.4*S) if grey.any() else ''
 if d_grey: svg.append(f'<path id="grigio" fill="#d9d4d1" fill-rule="evenodd" d="{d_grey}"/>')
 if d_cream: svg.append(f'<path id="crema" fill="#f4e6d7" fill-rule="evenodd" d="{d_cream}"/>')
+# colori veri dell'originale dentro il contorno vettoriale (sotto restano i colori pieni come riserva)
+from PIL import ImageFilter
+_rgb = src.resize((W, H), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
+_inner = ndi.binary_erosion(elems, disk(max(int(0.5*S), 1)))
+_inner |= elems & ~ndi.binary_dilation(_inner, disk(2*S))   # tratti sottilissimi: tengo comunque il loro colore
+svg.append(pixel_veri(_rgb, _inner, ndi.binary_dilation(elems, disk(2*S)), P(elems, SG_C*S), 'colori-originali'))
 svg.append('</svg>')
 open(out, 'w').write('\n'.join(svg)); print('ok', out)

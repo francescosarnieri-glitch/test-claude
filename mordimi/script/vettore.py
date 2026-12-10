@@ -73,3 +73,19 @@ def trace(soft, level=0.5, eps=0.7, corner_deg=70, min_len=12, offset=(0, 0), sc
         xy = xy*scale + np.array(offset)
         parts.append(_ring_to_path(xy, eps*scale, corner_deg))
     return ''.join(parts)
+
+
+def pixel_veri(rgb, inner, area, d, ident, q=93):
+    """Immagine dei pixel originali (rgb, stessa griglia del vettoriale) ritagliata dal tracciato d.
+    I pixel fuori da 'inner' prendono il colore interno più vicino (così il fondo non entra dai bordi)."""
+    import base64, io
+    from PIL import Image
+    _, (iy, ix) = ndi.distance_transform_edt(~inner, return_indices=True)
+    px = np.asarray(rgb)[iy, ix].astype(np.uint8)
+    ys, xs = np.nonzero(area)
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
+    buf = io.BytesIO(); Image.fromarray(px[y0:y1, x0:x1]).save(buf, 'JPEG', quality=q)
+    b = base64.b64encode(buf.getvalue()).decode()
+    return (f'<clipPath id="taglio-{ident}"><path clip-rule="evenodd" d="{d}"/></clipPath>'
+            f'<image id="{ident}" clip-path="url(#taglio-{ident})" x="{x0}" y="{y0}" width="{x1-x0}" height="{y1-y0}" '
+            f'preserveAspectRatio="none" xlink:href="data:image/jpeg;base64,{b}"/>')

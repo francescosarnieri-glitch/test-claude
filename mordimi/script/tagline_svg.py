@@ -25,8 +25,22 @@ xs = np.r_[nums[:, 0], [x - r for x, y, r, c in dots], [x + r for x, y, r, c in 
 ys = np.r_[nums[:, 1], [y - r for x, y, r, c in dots], [y + r for x, y, r, c in dots]]
 pad = 1*S
 vx, vy, vw, vh = xs.min()-pad, ys.min()-pad, xs.max()-xs.min()+2*pad, ys.max()-ys.min()+2*pad
-svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx:.1f} {vy:.1f} {vw:.1f} {vh:.1f}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="{vx:.1f} {vy:.1f} {vw:.1f} {vh:.1f}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
        '<title>Mordimi - PIZZA STREET FOOD AMORE</title>',
        f'<path id="lettere" fill="{LET}" d="{d}"/>'] + \
-      [f'<circle class="pallino" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{c}"/>' for x, y, r, c in dots] + ['</svg>']
+      [f'<circle class="pallino" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{c}"/>' for x, y, r, c in dots]
+# colori veri dell'originale dentro lettere e pallini (sotto restano i colori pieni come riserva)
+sys.path.insert(0, base + '/script'); from vettore import pixel_veri, disk
+from PIL import ImageFilter
+X1, Y1 = int(np.ceil(X0 + (vx + vw)/S)) + 2, int(np.ceil(Y0 + (vy + vh)/S)) + 2
+_src = Image.open(f'{base}/originale.jpg').convert('RGB').crop((X0, Y0, X1, Y1))
+_W, _H = _src.width*S, _src.height*S
+_rgb = _src.resize((_W, _H), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
+_u = np.asarray(_rgb).astype(float); _L = _u.mean(2)
+_raw = np.asarray(Image.fromarray(ndi.binary_dilation(np.load(f'{base}/ritagli/maschere_grezze.npz')['tagline'], iterations=2)[Y0:Y1, X0:X1].astype(np.uint8)*255).resize((_W, _H))) > 127
+_inner = _raw & ((_L > 185) | ((_u[..., 0] - _u[..., 1]) > 60))
+_inner = ndi.binary_erosion(_inner, disk(1))
+_circ = ''.join(f'M{x-r:.1f},{y:.1f}a{r:.1f},{r:.1f} 0 1,0 {2*r:.1f},0a{r:.1f},{r:.1f} 0 1,0 {-2*r:.1f},0Z' for x, y, r, c in dots)
+_area = np.zeros((_H, _W), bool); _area[max(int(vy), 0):int(vy+vh), max(int(vx), 0):int(vx+vw)] = True
+svg += [pixel_veri(_rgb, _inner, _area, d + _circ, 'colori-originali'), '</svg>']
 open(out, 'w').write('\n'.join(svg)); print('ok', out)
