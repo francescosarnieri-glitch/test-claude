@@ -45,25 +45,24 @@ for k, (_, col) in enumerate(classes):
     path = P(m, 0.6*S, 0.4)
     if path: layers.append((col, path))
 
-# ---- PENNELLATA dentro le lettere, misurata sull'originale:
-#   base = colore medio reale; velature = zone più calde (variazione lenta); venature = tratti fini più scuri del loro intorno
+# ---- PENNELLATA VERA: i pixel originali delle lettere (ingranditi 4x), ritagliati dal contorno vettoriale.
+#   Il bordo dell'immagine viene esteso con il colore interno più vicino, così il nero del fondo non entra.
+import base64, io as _io
+from PIL import Image as _Im, ImageFilter as _IF
+_orig = _Im.open(f'{base}/originale.jpg').convert('RGB')
+_h, _w = letters.shape
+_crop = _orig.crop((X0, Y0, X0 + _w//S, Y0 + _h//S)).resize((_w, _h), _Im.LANCZOS)
+_crop = _crop.filter(_IF.UnsharpMask(radius=2, percent=60, threshold=2))
+_px = np.asarray(_crop).copy()
 inner_l = ndi.binary_erosion(letters, disk(int(0.6*S)))
-Lu = up.mean(2); warmth = up[..., 0] - up[..., 2]
-BASE = '#%02x%02x%02x' % tuple(np.median(up[inner_l], 0).astype(int))
-def col(m):
-    return '#%02x%02x%02x' % tuple(np.median(up[m], 0).astype(int))
-tex_layers = []
-wl = ndi.gaussian_filter(np.where(inner_l, warmth, np.median(warmth[inner_l])), 2.0*S)
-vel = inner_l & (wl > np.percentile(wl[inner_l], 72))
-vel = remove_small(vel, 6*S*S)
-if vel.any(): tex_layers.append((col(vel), trace(smooth_mask(vel, 0.8*S), eps=0.5)))
-def _hp(x): return ndi.gaussian_filter(x, 0.35*S) - ndi.gaussian_filter(x, 2.5*S)
-sc = -_hp(Lu) + 0.8*_hp(warmth)   # venature: più scure E più calde del loro intorno (grana del pennello)
-for thr, minarea in ((3, 0.5), (8, 0.4), (20, 0.3)):
-    m = inner_l & (sc > thr)
-    m = remove_small(m, int(minarea*S*S))
-    if m.any(): tex_layers.append((col(m), trace(smooth_mask(m, 0.25*S), eps=0.3, min_len=4)))
-print('base lettere', BASE, ' strati pennellata', [c for c, _ in tex_layers])
+_, (_iy, _ix) = ndi.distance_transform_edt(~inner_l, return_indices=True)
+_px = _px[_iy, _ix]
+BASE = '#%02x%02x%02x' % tuple(np.median(_px[inner_l], 0).astype(int))
+_ys, _xs = np.nonzero(ndi.binary_dilation(letters, disk(2*S)))
+TEX_BOX = (_xs.min(), _ys.min(), _xs.max()+1, _ys.max()+1)
+_buf = _io.BytesIO(); _Im.fromarray(_px[TEX_BOX[1]:TEX_BOX[3], TEX_BOX[0]:TEX_BOX[2]]).save(_buf, 'JPEG', quality=93)
+TEX_B64 = base64.b64encode(_buf.getvalue()).decode()
+print('base lettere', BASE, ' pennellata originale', TEX_BOX, len(TEX_B64)//1024, 'KB')
 H, W = letters.shape
 # ---- OMBRA REALE dall'originale (rapporto luminosità / fondo locale)
 from PIL import Image
@@ -95,7 +94,7 @@ pad = OUT_W + 6
 vx, vy = xs.min() - pad, ys.min() - pad
 vw = xs.max() + pad - vx; vh = ys.max() + pad - vy
 stroke = f'stroke="{NERO}" stroke-width="{2*OUT_W:.1f}" stroke-linejoin="round"'
-svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx:.1f} {vy:.1f} {vw:.1f} {vh:.1f}" '
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="{vx:.1f} {vy:.1f} {vw:.1f} {vh:.1f}" '
        f'width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
        '<title>Mordimi - logo</title>',
        '<g id="ombra" fill="#000000" fill-rule="evenodd">' + ''.join(f'<path fill-opacity="{a:g}" d="{p}"/>' for a, p in shadow_layers) + '</g>',
@@ -107,7 +106,8 @@ svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx:.1f} {vy:.1f} {vw:
        f'<path id="striscia" fill="#8d2338" fill-rule="evenodd" d="{d_under}"/>',
        f'<path id="contorno-scritta" fill="{NERO}" fill-rule="evenodd" {stroke} d="{d_letters}"/>',
        f'<path id="scritta" fill="{BASE}" fill-rule="evenodd" d="{d_letters}"/>',
-       '<g id="pennellata" fill-rule="evenodd">' + ''.join(f'<path fill="{c}" d="{p}"/>' for c, p in tex_layers) + '</g>',
+       f'<clipPath id="taglio-scritta"><path clip-rule="evenodd" d="{d_letters}"/></clipPath>',
+       f'<image id="pennellata" clip-path="url(#taglio-scritta)" x="{TEX_BOX[0]}" y="{TEX_BOX[1]}" width="{TEX_BOX[2]-TEX_BOX[0]}" height="{TEX_BOX[3]-TEX_BOX[1]}" preserveAspectRatio="none" xlink:href="data:image/jpeg;base64,{TEX_B64}"/>',
        '</svg>']
 open(out, 'w').write('\n'.join(svg))
 print('ok', len(open(out).read())//1024, 'KB')
