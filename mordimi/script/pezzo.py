@@ -16,6 +16,7 @@ CFG = {  # nome: (pezzo nelle maschere grezze, margine, area minima 1x, contorno
 }
 key, M, AMIN, OUTW = CFG[nome]
 RAGGIO = 12   # px (1x) oltre i quali lo scuro è fondo, non ombra
+SENZA_OMBRA = nome in ('cuore',)   # verificato: nell'originale il cuore non ha ombra (solo grana del fondo)
 raw = np.load(f'{base}/ritagli/maschere_grezze.npz')
 names = ['logo', 'corona', 'cuore', 'tagline', 'slogan', 'cuoricino']
 ys, xs = np.nonzero(raw[key])
@@ -90,11 +91,11 @@ for t, cum in LIV:
     lab_, _ = ndi.label(m | elems); keep = np.unique(lab_[elems]); m = np.isin(lab_, keep[keep > 0]) & m
     m = fill_small_holes(m, 4*S*S)
     if PIENA and t < 0.2: continue
-    if m.any(): layers.append((1.0 if PIENA else alpha, P(m | elems, 0.8*S, 0.5)))
+    if m.any() and not SENZA_OMBRA: layers.append((1.0 if PIENA else alpha, P(m | elems, 0.8*S, 0.5)))
 rat = 1 - dark; k = 1.0
 d_cream = P(cream, 0.6*S) if cream.any() else ''
 d_red = P(red, 0.6*S) if red.any() else ''
-allm = elems | (dark > 0.12)
+allm = elems | ((dark > 0.12) & (not SENZA_OMBRA))
 yy, xx = np.nonzero(allm); pad = 2*S
 vx, vy = xx.min()-pad, yy.min()-pad; vw, vh = xx.max()+pad-vx, yy.max()+pad-vy
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx} {vy} {vw} {vh}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
