@@ -117,6 +117,7 @@ svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/
        f'<clipPath id="taglio-labbra"><path clip-rule="evenodd" d="{d_labbra}"/></clipPath>',
        f'<image id="labbra" clip-path="url(#taglio-labbra)" x="{LAB_BOX[0]}" y="{LAB_BOX[1]}" width="{LAB_BOX[2]-LAB_BOX[0]}" height="{LAB_BOX[3]-LAB_BOX[1]}" preserveAspectRatio="none" xlink:href="data:image/jpeg;base64,{LAB_B64}"/>',
        f'<path id="striscia" fill="#8d2338" fill-rule="evenodd" d="{d_under}"/>',
+       pixel_veri(np.asarray(_crop), ndi.binary_erosion(under, disk(S)), ndi.binary_dilation(under, disk(2*S)), d_under, 'striscia-originale'),
        f'<path id="contorno-scritta" fill="{NERO}" fill-rule="evenodd" {stroke} d="{d_letters}"/>',
        f'<path id="scritta" fill="{BASE}" fill-rule="evenodd" d="{d_letters}"/>',
        f'<clipPath id="taglio-scritta"><path clip-rule="evenodd" d="{d_letters}"/></clipPath>',

@@ -13,7 +13,7 @@ def render(name, scale):
     im = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=s.encode(), output_width=round(vw*scale), output_height=round(vh*scale)))).convert('RGBA')
     return im, vx, vy
 W, H = 595*Z, 428*Z
-mont = Image.new('RGBA', (W, H), (0, 0, 0, 255))
+mont = Image.new('RGBA', (W, H), (0, 0, 0, 255)) if len(sys.argv) < 3 else Image.open(f'{base}/sfondo_forex/sfondo_forex.jpg').convert('RGBA').resize((W, H), Image.LANCZOS)
 for name, (X0, Y0, S) in pezzi:
     im, vx, vy = render(name, Z/S)
     mont.alpha_composite(im, (round((X0 + vx/S)*Z), round((Y0 + vy/S)*Z)))
@@ -22,8 +22,8 @@ try: f = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.tt
 except: f = ImageFont.load_default()
 top = Image.new('RGB', (W*2+30, H+60), 'white'); d = ImageDraw.Draw(top)
 top.paste(orig, (0, 60)); top.paste(mont.convert('RGB'), (W+30, 60))
-d.text((10, 12), 'ORIGINALE', fill='black', font=f); d.text((W+40, 12), 'I 5 PEZZI VETTORIALI MONTATI SU NERO', fill='black', font=f)
-top.save(f'{base}/anteprime/tavola_montaggio.png')
+d.text((10, 12), 'ORIGINALE', fill='black', font=f); d.text((W+40, 12), 'I 5 PEZZI VETTORIALI MONTATI SU NERO' if len(sys.argv) < 3 else 'SFONDO FOREX + I 5 ADESIVI', fill='black', font=f)
+top.save(f'{base}/anteprime/tavola_montaggio' + ('_forex' if len(sys.argv) > 2 else '') + '.png')
 # tutti i pezzi su verde
 cells = []
 for name, (X0, Y0, S) in pezzi:
