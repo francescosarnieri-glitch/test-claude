@@ -68,6 +68,16 @@ dark1[e1 > 0.3] = dark1.max()          # sotto il disegno: continuo, poi coperto
 dark1 = ndi.gaussian_filter(dark1, 1.0)
 dist1 = ndi.distance_transform_edt(e1 < 0.3)
 dark1[(dist1 > RAGGIO) | ~own1[Y0:Y1, X0:X1]] = 0
+if nome in ('cuore',):   # vicino ad altri disegni lo scuro è la loro ombra, non la nostra
+    altri = np.zeros(raw['logo'].shape, bool)
+    for k_ in names:
+        if k_ != key: altri |= raw[k_]
+    lm = np.load(f'{base}/ritagli/logo_maschere_4x.npz'); lx, ly, ls = lm['meta']
+    lg = lm['letters'] | lm['under'] | lm['illu']
+    lg1 = np.asarray(Image.fromarray(lg.astype(np.uint8)*255).resize((lg.shape[1]//ls, lg.shape[0]//ls), Image.BOX)) > 60
+    altri[ly:ly+lg1.shape[0], lx:lx+lg1.shape[1]] |= lg1   # sagoma completa del logo (labbro scuro incluso)
+    d_altri = ndi.distance_transform_edt(~altri)[Y0:Y1, X0:X1]
+    dark1[d_altri < 24] = 0
 dark = np.asarray(Image.fromarray(dark1.astype(np.float32)).resize((W, H), Image.BICUBIC))
 vuoti = np.zeros_like(elems)
 P = lambda m, sg_, e=0.45: trace(smooth_mask(m, sg_), eps=e)
