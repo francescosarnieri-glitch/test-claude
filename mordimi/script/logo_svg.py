@@ -45,6 +45,25 @@ for k, (_, col) in enumerate(classes):
     path = P(m, 0.6*S, 0.4)
     if path: layers.append((col, path))
 
+# ---- PENNELLATA dentro le lettere, misurata sull'originale:
+#   base = colore medio reale; velature = zone più calde (variazione lenta); venature = tratti fini più scuri del loro intorno
+inner_l = ndi.binary_erosion(letters, disk(int(0.6*S)))
+Lu = up.mean(2); warmth = up[..., 0] - up[..., 2]
+BASE = '#%02x%02x%02x' % tuple(np.median(up[inner_l], 0).astype(int))
+def col(m):
+    return '#%02x%02x%02x' % tuple(np.median(up[m], 0).astype(int))
+tex_layers = []
+wl = ndi.gaussian_filter(np.where(inner_l, warmth, np.median(warmth[inner_l])), 2.0*S)
+vel = inner_l & (wl > np.percentile(wl[inner_l], 72))
+vel = remove_small(vel, 6*S*S)
+if vel.any(): tex_layers.append((col(vel), trace(smooth_mask(vel, 0.8*S), eps=0.5)))
+def _hp(x): return ndi.gaussian_filter(x, 0.35*S) - ndi.gaussian_filter(x, 2.5*S)
+sc = -_hp(Lu) + 0.8*_hp(warmth)   # venature: più scure E più calde del loro intorno (grana del pennello)
+for thr, minarea in ((3, 0.5), (8, 0.4), (20, 0.3)):
+    m = inner_l & (sc > thr)
+    m = remove_small(m, int(minarea*S*S))
+    if m.any(): tex_layers.append((col(m), trace(smooth_mask(m, 0.25*S), eps=0.3, min_len=4)))
+print('base lettere', BASE, ' strati pennellata', [c for c, _ in tex_layers])
 H, W = letters.shape
 # ---- OMBRA REALE dall'originale (rapporto luminosità / fondo locale)
 from PIL import Image
@@ -87,7 +106,8 @@ svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx:.1f} {vy:.1f} {vw:
       ['</g>',
        f'<path id="striscia" fill="#8d2338" fill-rule="evenodd" d="{d_under}"/>',
        f'<path id="contorno-scritta" fill="{NERO}" fill-rule="evenodd" {stroke} d="{d_letters}"/>',
-       f'<path id="scritta" fill="#f4e6d7" fill-rule="evenodd" d="{d_letters}"/>',
+       f'<path id="scritta" fill="{BASE}" fill-rule="evenodd" d="{d_letters}"/>',
+       '<g id="pennellata" fill-rule="evenodd">' + ''.join(f'<path fill="{c}" d="{p}"/>' for c, p in tex_layers) + '</g>',
        '</svg>']
 open(out, 'w').write('\n'.join(svg))
 print('ok', len(open(out).read())//1024, 'KB')
