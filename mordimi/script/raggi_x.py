@@ -10,7 +10,7 @@ R, G, B = a[..., 0], a[..., 1], a[..., 2]
 raw = np.load(f'{base}/ritagli/maschere_grezze.npz')
 _ys, _xs = np.nonzero(raw[key])
 zona = np.zeros(L.shape, bool); zona[_ys.min()-2:_ys.max()+3, _xs.min()-2:_xs.max()+3] = True
-zona &= ~ndi.binary_dilation(raw['logo'] | raw['slogan'], iterations=1)
+zona &= ~ndi.binary_dilation(np.logical_or.reduce([raw[k] for k in ('logo', 'tagline', 'slogan') if k != key]), iterations=1)
 el = zona & ((L > 95) | ((R - G > 35) & (R > 90)))
 el = ndi.binary_dilation(el, iterations=1)
 lm = np.load(f'{base}/ritagli/logo_maschere_4x.npz'); lx, ly, ls = lm['meta']; lg = lm['letters'] | lm['under'] | lm['illu']

@@ -16,7 +16,7 @@ CFG = {  # nome: (pezzo nelle maschere grezze, margine, area minima 1x, contorno
 }
 key, M, AMIN, OUTW = CFG[nome]
 RAGGIO = 12   # px (1x) oltre i quali lo scuro è fondo, non ombra
-SENZA_OMBRA = nome in ('cuore',)   # verificato: nell'originale il cuore non ha ombra (solo grana del fondo)
+SENZA_OMBRA = nome in ('cuore', 'slogan', 'tagline')   # verificato: nell'originale il cuore non ha ombra (solo grana del fondo)
 raw = np.load(f'{base}/ritagli/maschere_grezze.npz')
 names = ['logo', 'corona', 'cuore', 'tagline', 'slogan', 'cuoricino']
 ys, xs = np.nonzero(raw[key])
@@ -36,7 +36,8 @@ def to_up(a, mode=Image.BILINEAR):
     return np.asarray(Image.fromarray(a[Y0:Y1, X0:X1].astype(np.float32)).resize((W, H), mode))
 own = to_up(own1.astype(float)) > 0.5
 
-cream = (L > 120) & (B > 85) & own
+SOGLIA = {'slogan': 142}.get(nome, 120)   # slogan: soglia che dà lo stesso 'inchiostro' dell'originale
+cream = (L > SOGLIA) & (B > 85) & own
 cool = cream & (R - B < 18) & (L > 150)
 warm = remove_small(cream & ~cool, 10*S*S)
 grey = cool & ~ndi.binary_dilation(warm, disk(int(1.2*S)))
@@ -93,8 +94,9 @@ for t, cum in LIV:
     if PIENA and t < 0.2: continue
     if m.any() and not SENZA_OMBRA: layers.append((1.0 if PIENA else alpha, P(m | elems, 0.8*S, 0.5)))
 rat = 1 - dark; k = 1.0
-d_cream = P(cream, 0.6*S) if cream.any() else ''
-d_red = P(red, 0.6*S) if red.any() else ''
+SG_C, SG_R = {'slogan': (1.0, 1.6)}.get(nome, (0.6, 0.6))
+d_cream = P(cream, SG_C*S) if cream.any() else ''
+d_red = P(red, SG_R*S) if red.any() else ''
 allm = elems | ((dark > 0.12) & (not SENZA_OMBRA))
 yy, xx = np.nonzero(allm); pad = 2*S
 vx, vy = xx.min()-pad, yy.min()-pad; vw, vh = xx.max()+pad-vx, yy.max()+pad-vy
