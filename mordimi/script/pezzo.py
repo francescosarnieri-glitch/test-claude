@@ -15,6 +15,7 @@ CFG = {  # nome: (pezzo nelle maschere grezze, margine, area minima 1x, contorno
     'slogan':  ('slogan', 12, 6, 0),
 }
 key, M, AMIN, OUTW = CFG[nome]
+RAGGIO = 12   # px (1x) oltre i quali lo scuro è fondo, non ombra
 raw = np.load(f'{base}/ritagli/maschere_grezze.npz')
 names = ['logo', 'corona', 'cuore', 'tagline', 'slogan', 'cuoricino']
 ys, xs = np.nonzero(raw[key])
@@ -35,6 +36,19 @@ def to_up(a, mode=Image.BILINEAR):
 own = to_up(own1.astype(float)) > 0.5
 
 cream = (L > 120) & (B > 85) & own
+cool = cream & (R - B < 18) & (L > 150)
+warm = remove_small(cream & ~cool, 10*S*S)
+grey = cool & ~ndi.binary_dilation(warm, disk(int(1.2*S)))
+grey = remove_small(ndi.binary_opening(grey, disk(S//3)), 2*S*S)
+# tengo solo i segni grigi scelti (es. il trattino sotto la base della corona); la firma va tolta
+SEGNI = {'corona': [(214, 82)]}.get(nome, [])
+lab_g, _ = ndi.label(grey); keep_g = [0]
+for (px, py) in SEGNI:
+    yy_, xx_ = int((py - Y0)*S), int((px - X0)*S)
+    win = lab_g[max(yy_-2*S, 0):yy_+2*S, max(xx_-2*S, 0):xx_+2*S]
+    keep_g += list(np.unique(win[win > 0]))
+grey = np.isin(lab_g, keep_g) & (lab_g > 0)
+cream &= ~ndi.binary_dilation(grey, disk(S//3))
 rg = ndi.gaussian_filter(R - G, S/2)
 red = (rg > 35) & (R > 90) & own & ~cream
 def clean(m):
@@ -42,53 +56,43 @@ def clean(m):
     m = fill_small_holes(m, 3*S*S)
     return remove_small(m, AMIN*S*S)
 cream, red = clean(cream), clean(red)
-elems = cream | red
+elems = cream | red | grey
 
 # ombra reale
-# ombra: modello "forma spostata e sfumata" adattato all'ombra dell'originale
+# ombra MISURATA: quanto il fondo è più scuro del normale, pixel per pixel (niente modelli)
 _bg = np.load(f'{base}/ritagli/ombra_1x.npz')['bg'][Y0:Y1, X0:X1]
 _L1 = ndi.median_filter(np.asarray(src).astype(float).mean(2), 3)
-ratio1 = _L1 / (_bg + 1e-6)          # senza sfocatura: non schiarisce vicino al tratto
+dark1 = np.clip(1 - _L1/(_bg + 1e-6), 0, 1)
 e1 = np.asarray(Image.fromarray(elems.astype(np.uint8)*255).resize((X1-X0, Y1-Y0), Image.BOX)) / 255.0
-dark = np.clip(1 - ratio1, 0, 1)
-_dd = ndi.distance_transform_edt(e1 < 0.5)
-fitmask = (e1 < 0.02) & (own1[Y0:Y1, X0:X1]) & (_dd >= 1.5) & (_dd < 12)
-best = None
-for sg in (1.0, 1.5, 2.0, 2.5, 3.5, 5.0):
-    for dx in range(-1, 11):
-        for dy in range(-1, 11):
-            mdl = ndi.gaussian_filter(ndi.shift(e1, (dy, dx), order=1), sg)
-            v = mdl[fitmask]; dv = dark[fitmask]
-            k = max((v*dv).sum() / ((v*v).sum() + 1e-9), 0)
-            err = ((k*v - dv)**2).sum()
-            if best is None or err < best[0]: best = (err, sg, dx, dy, k)
-_, sg, dx, dy, k = best
-print('ombra: sfumatura', sg, 'spostamento', dx, dy, 'intensita', round(k, 2))
-e_up = elems.astype(float)
-mdl = k*ndi.gaussian_filter(ndi.shift(e_up, (dy*S, dx*S), order=0), sg*S)
-rat = 1 - mdl
-vuoti = ndi.binary_fill_holes(elems) & ~elems
+dark1[e1 > 0.3] = dark1.max()          # sotto il disegno: continuo, poi coperto
+dark1 = ndi.gaussian_filter(dark1, 1.0)
+dist1 = ndi.distance_transform_edt(e1 < 0.3)
+dark1[(dist1 > RAGGIO) | ~own1[Y0:Y1, X0:X1]] = 0
+dark = np.asarray(Image.fromarray(dark1.astype(np.float32)).resize((W, H), Image.BICUBIC))
+vuoti = np.zeros_like(elems)
 P = lambda m, sg_, e=0.45: trace(smooth_mask(m, sg_), eps=e)
-layers = []
-# 4 livelli: ogni fascia ha in media lo scurimento reale del modello
-LIV = ((0.1, 0.2), (0.3, 0.4), (0.5, 0.62), (0.75, 0.85))   # (soglia, scurimento cumulato) in frazioni di k
-prev = 0.0
-for f, c in LIV:
-    cum = min(c*k, 0.99); alpha = 1 - (1 - cum)/(1 - prev); prev = cum
-    t = 1 - f*k
-    m = (rat < t) & ~vuoti
-    if PIENA and f < 0.45: continue
-    if m.any(): layers.append((1.0 if PIENA else alpha, P(m | elems, 1.0*S, 0.6)))
-own = np.ones_like(own)
+LIV = ((0.12, 0.15), (0.20, 0.24), (0.30, 0.34), (0.42, 0.50))   # (soglia, scurimento reale della fascia)
+layers = []; prev = 0.0
+for t, cum in LIV:
+    alpha = 1 - (1 - cum)/(1 - prev); prev = cum
+    m = dark > t
+    m = remove_small(ndi.binary_opening(m, disk(S//2)), 6*S*S)
+    lab_, _ = ndi.label(m | elems); keep = np.unique(lab_[elems]); m = np.isin(lab_, keep[keep > 0]) & m
+    m = fill_small_holes(m, 4*S*S)
+    if PIENA and t < 0.2: continue
+    if m.any(): layers.append((1.0 if PIENA else alpha, P(m | elems, 0.8*S, 0.5)))
+rat = 1 - dark; k = 1.0
 d_cream = P(cream, 0.6*S) if cream.any() else ''
 d_red = P(red, 0.6*S) if red.any() else ''
-allm = elems | (rat < 1 - 0.1*k)
+allm = elems | (dark > 0.12)
 yy, xx = np.nonzero(allm); pad = 2*S
 vx, vy = xx.min()-pad, yy.min()-pad; vw, vh = xx.max()+pad-vx, yy.max()+pad-vy
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx} {vy} {vw} {vh}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
        f'<title>Mordimi - {nome}</title>',
        '<g id="ombra" fill="#000000" fill-rule="evenodd">' + ''.join(f'<path fill-opacity="{a:g}" d="{p}"/>' for a, p in layers) + '</g>']
 if d_red: svg.append(f'<path id="rosso" fill="#8d2338" fill-rule="evenodd" d="{d_red}"/>')
+d_grey = P(grey, 0.4*S) if grey.any() else ''
+if d_grey: svg.append(f'<path id="grigio" fill="#d9d4d1" fill-rule="evenodd" d="{d_grey}"/>')
 if d_cream: svg.append(f'<path id="crema" fill="#f4e6d7" fill-rule="evenodd" d="{d_cream}"/>')
 svg.append('</svg>')
 open(out, 'w').write('\n'.join(svg)); print('ok', out)
