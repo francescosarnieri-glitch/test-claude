@@ -46,14 +46,17 @@ elems = cream | red
 
 # ombra reale
 # ombra: modello "forma spostata e sfumata" adattato all'ombra dell'originale
-ratio1 = np.load(f'{base}/ritagli/ombra_1x.npz')['ratio'][Y0:Y1, X0:X1]
+_bg = np.load(f'{base}/ritagli/ombra_1x.npz')['bg'][Y0:Y1, X0:X1]
+_L1 = ndi.median_filter(np.asarray(src).astype(float).mean(2), 3)
+ratio1 = _L1 / (_bg + 1e-6)          # senza sfocatura: non schiarisce vicino al tratto
 e1 = np.asarray(Image.fromarray(elems.astype(np.uint8)*255).resize((X1-X0, Y1-Y0), Image.BOX)) / 255.0
 dark = np.clip(1 - ratio1, 0, 1)
-fitmask = (e1 < 0.02) & (own1[Y0:Y1, X0:X1]) & (ndi.distance_transform_edt(e1 < 0.5) < 9)
+_dd = ndi.distance_transform_edt(e1 < 0.5)
+fitmask = (e1 < 0.02) & (own1[Y0:Y1, X0:X1]) & (_dd >= 1.5) & (_dd < 12)
 best = None
 for sg in (1.0, 1.5, 2.0, 2.5, 3.5, 5.0):
-    for dx in range(-1, 7):
-        for dy in range(-1, 7):
+    for dx in range(-1, 11):
+        for dy in range(-1, 11):
             mdl = ndi.gaussian_filter(ndi.shift(e1, (dy, dx), order=1), sg)
             v = mdl[fitmask]; dv = dark[fitmask]
             k = max((v*dv).sum() / ((v*v).sum() + 1e-9), 0)
@@ -67,16 +70,19 @@ rat = 1 - mdl
 vuoti = ndi.binary_fill_holes(elems) & ~elems
 P = lambda m, sg_, e=0.45: trace(smooth_mask(m, sg_), eps=e)
 layers = []
-a_lv = 1 - (1 - min(k, 1))**(1/3)          # 3 livelli che sommati danno l'intensità reale
-for f in (0.2, 0.45, 0.7):
-    t, alpha = 1 - f*k, a_lv
+# 4 livelli: ogni fascia ha in media lo scurimento reale del modello
+LIV = ((0.1, 0.2), (0.3, 0.4), (0.5, 0.62), (0.75, 0.85))   # (soglia, scurimento cumulato) in frazioni di k
+prev = 0.0
+for f, c in LIV:
+    cum = min(c*k, 0.99); alpha = 1 - (1 - cum)/(1 - prev); prev = cum
+    t = 1 - f*k
     m = (rat < t) & ~vuoti
-    if PIENA and f < 0.4: continue
+    if PIENA and f < 0.45: continue
     if m.any(): layers.append((1.0 if PIENA else alpha, P(m | elems, 1.0*S, 0.6)))
 own = np.ones_like(own)
 d_cream = P(cream, 0.6*S) if cream.any() else ''
 d_red = P(red, 0.6*S) if red.any() else ''
-allm = elems | (rat < 1 - 0.2*k)
+allm = elems | (rat < 1 - 0.1*k)
 yy, xx = np.nonzero(allm); pad = 2*S
 vx, vy = xx.min()-pad, yy.min()-pad; vw, vh = xx.max()+pad-vx, yy.max()+pad-vy
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx} {vy} {vw} {vh}" width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
