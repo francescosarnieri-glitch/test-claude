@@ -1,15 +1,15 @@
-# Logo -> SVG: lettere/striscia/illustrazione tracciate; contorno = stroke vero; ombra = copia spostata.
+# Logo -> SVG: lettere/striscia/illustrazione tracciate; contorno = stroke vero; ombra = ricavata dall'originale (3 livelli).
 import numpy as np, sys
 from scipy import ndimage as ndi
 sys.path.insert(0, sys.argv[1] + '/script')
 from vettore import *
 base = sys.argv[1]; out = sys.argv[2]
+PIENA = len(sys.argv) > 3 and sys.argv[3] == 'piena'   # ombra tutta nera piena
 d = np.load(f'{base}/ritagli/logo_maschere_4x.npz')
 up = d['up'].astype(float); X0, Y0, S = d['meta']
 letters, under, illu = d['letters'], d['under'], d['illu']
 
 OUT_W = 2.4*S      # spessore contorno nero (verso l'esterno), in unità 4x
-SH = (2.2*S, 2.8*S)  # spostamento ombra
 NERO, OMBRA = '#000000', '#1e1e1e'
 
 # --- classi colore dell'illustrazione: (colore osservato, colore finale), dal basso verso l'alto
@@ -46,17 +46,40 @@ for k, (_, col) in enumerate(classes):
     if path: layers.append((col, path))
 
 H, W = letters.shape
-allm = letters | under | illu
+# ---- OMBRA REALE dall'originale (rapporto luminosità / fondo locale)
+from PIL import Image
+o = np.load(f'{base}/ritagli/ombra_1x.npz')['ratio']
+raw = np.load(f'{base}/ritagli/maschere_grezze.npz')
+names = ['logo', 'corona', 'cuore', 'tagline', 'slogan', 'cuoricino']
+code = np.zeros(o.shape, np.int8) - 1
+for i, k in enumerate(names): code[raw[k]] = i
+_, (iy, ix) = ndi.distance_transform_edt(code < 0, return_indices=True)
+nearest = code[iy, ix]
+h1, w1 = H//S, W//S
+rat = np.asarray(Image.fromarray(o[Y0:Y0+h1, X0:X0+w1].astype(np.float32)).resize((W, H), Image.BICUBIC))
+own = np.asarray(Image.fromarray((nearest[Y0:Y0+h1, X0:X0+w1] == 0).astype(np.uint8)*255).resize((W, H), Image.BILINEAR)) > 127
+elems = letters | under | illu
+vuoti = (ndi.binary_fill_holes(letters) & ~letters) | (ndi.binary_fill_holes(illu) & ~illu)
+near = ndi.binary_dilation(elems, disk(4*S))
+shadow_layers = []
+for t, alpha in ((0.75, 0.45), (0.62, 0.45), (0.50, 1.0)):
+    m = (rat < t) & own & ~vuoti
+    m = ndi.binary_opening(m, disk(S))
+    lab_, n_ = ndi.label(m)
+    keep = np.unique(lab_[near]); m = np.isin(lab_, keep[keep > 0])
+    m = fill_small_holes(remove_small(m, 80*S*S), 80*S*S) & ~vuoti
+    shadow_layers.append((1.0 if PIENA else alpha, P(m | elems, 2.5*S, 0.6)))
+allm_sh = (rat < 0.75) & own
+allm = letters | under | illu | (shadow_any := allm_sh & ndi.binary_dilation(letters|under|illu, disk(25*S)))
 ys, xs = np.nonzero(allm)
 pad = OUT_W + 6
 vx, vy = xs.min() - pad, ys.min() - pad
-vw = xs.max() + pad + SH[0] - vx; vh = ys.max() + pad + SH[1] - vy
+vw = xs.max() + pad - vx; vh = ys.max() + pad - vy
 stroke = f'stroke="{NERO}" stroke-width="{2*OUT_W:.1f}" stroke-linejoin="round"'
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx:.1f} {vy:.1f} {vw:.1f} {vh:.1f}" '
        f'width="{vw/S*2:.0f}" height="{vh/S*2:.0f}">',
        '<title>Mordimi - logo</title>',
-       f'<g id="ombra" transform="translate({SH[0]:.1f},{SH[1]:.1f})">'
-       f'<path d="{d_letters}" fill="{OMBRA}" fill-rule="evenodd" stroke="{OMBRA}" stroke-width="{2*OUT_W:.1f}" stroke-linejoin="round"/></g>',
+       '<g id="ombra" fill="#000000" fill-rule="evenodd">' + ''.join(f'<path fill-opacity="{a:g}" d="{p}"/>' for a, p in shadow_layers) + '</g>',
        f'<g id="contorno" fill="{NERO}" fill-rule="evenodd" {stroke}>'
        f'<path d="{d_illu}"/><path d="{d_under}"/></g>',
        '<g id="bocca-pizza" fill-rule="evenodd">'] + \

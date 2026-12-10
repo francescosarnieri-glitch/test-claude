@@ -5,7 +5,7 @@ from scipy import ndimage as ndi
 sys.path.insert(0, sys.argv[1] + '/script')
 from vettore import *
 base = sys.argv[1]; S = 4
-X0, Y0, X1, Y1 = 35, 20, 571, 322            # zona logo nel riquadro (1x)
+X0, Y0, X1, Y1 = 25, 12, 581, 346            # zona logo nel riquadro (1x)
 src = Image.open(f'{base}/originale.jpg').convert('RGB').crop((X0, Y0, X1, Y1))
 W, H = src.width*S, src.height*S
 up = np.asarray(src.resize((W, H), Image.BICUBIC)).astype(float)
@@ -41,8 +41,8 @@ for i, sl in enumerate(ndi.find_objects(lab), 1):
     ring = ndi.binary_dilation(comp, iterations=3*S) & ~comp
     frac_red = redish[ring].mean(); frac_yel = yellow[ring].mean()
     cy = np.nonzero(comp)[0].mean()/S + Y0
-    if frac_red < 0.25 and frac_yel < 0.4 and cy > 110: letters |= comp
-    else: teeth_hl |= comp
+    if frac_red < 0.25 and frac_yel < 0.4 and 110 < cy < 300: letters |= comp
+    elif cy < 300: teeth_hl |= comp
 letters = ndi.binary_closing(letters, disk(int(1.5*S)))
 letters = fill_small_holes(letters, 40*S*S)
 letters = remove_small(letters, 20*S*S)
